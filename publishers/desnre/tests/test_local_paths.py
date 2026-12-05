@@ -24,5 +24,22 @@ class NoLocalPaths(unittest.TestCase):
             self.assertEqual(got['etc'], 'logs go to /tmp on the node'); self.assertEqual(got['api'], '/payments/{id}')
 
 
+    def test_profile_files_name_no_folder_of_this_computer(self):   # AUD-31: sdem: and ext: includes by file name; a file the profile names by path, as written
+        with tempfile.TemporaryDirectory() as t:
+            ws = Path(t) / 'ws'; ws.mkdir(); org = Path(t) / 'org' / 'standards'; org.mkdir(parents=True)
+            shipped = Path(t) / 'Documents' / 'Projects' / 'sdem' / 'standards'; shipped.mkdir(parents=True)
+            (org / 'org-rules.json').write_text('{"rules": []}'); (shipped / 'sdem-completeness.json').write_text('{"rules": []}')
+            (ws / 'sdem-profile.json').write_text('{"extends": "../org/standards/org-rules.json", "includes": ["sdem:sdem-completeness.json"]}')
+            got = D.profile_parts(ws, [org / 'org-rules.json', shipped / 'sdem-completeness.json'])
+            self.assertEqual(sorted(got), ['../org/standards/org-rules.json', 'shipped/sdem-completeness.json'])
+            self.assertFalse([k for k in got if 'Documents' in k or 'Projects' in k])
+
+
+    def test_health_carries_the_verdicts_and_nothing_of_this_computer(self):   # 0.11.12: SDEM's six verdicts reach the site (CPL-21)
+        v = [{'id': 'integrity', 'ok': False, 'question': 'Does every record reach every layer?', 'says': '14 of 25'}]
+        got = D.health({'state': 'draft', 'verdicts': v, 'next': ['sdem aid …'], 'workspace': '/home/x/ws'})
+        self.assertEqual(got, {'state': 'draft', 'verdicts': v})
+
+
 if __name__ == '__main__':
     unittest.main()

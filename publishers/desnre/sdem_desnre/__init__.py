@@ -672,6 +672,27 @@ def extension_changes(live, new):
 LOCAL = re.compile(r"""(?:[A-Za-z]:[\\/]|/)[^\s"'`<>|,;)]*""")   # an absolute path, Unix or Windows, up to a space or a quote
 
 
+def profile_parts(ws, paths):
+    """0.11.12 (AUD-31): the files a design's profile builds on, keyed as the site will place them beside the design. A file the
+    profile names by its own path (an organisation's standard, ../standards/org.json) keeps that path relative to the workspace, as the
+    profile wrote it, so it resolves the same in the browser. A file included by name (sdem:…, ext:…) is SDEM's or an extension's own
+    and resolves from the install, never from its place on this computer: it is keyed by its file name alone, under shipped/ — so no
+    folder on the architect's computer (../Documents/…, a virtual environment) is published."""
+    root = Path(ws).resolve()
+    texts = {p.resolve(): p.read_text(encoding='utf-8', errors='replace') for p in [root / 'sdem-profile.json', *paths] if p.is_file()}
+    def named(q):   # another profile file names q by its path: a whole JSON string, relative to that file or absolute
+        return any(f'"{r}"' in t for p, t in texts.items() if p != q for r in (Path(os.path.relpath(q, p.parent)).as_posix(), str(q)))
+    out = {}
+    for f in paths:
+        q = f.resolve(); rel = Path(os.path.relpath(q, root)).as_posix()
+        by_path = not rel.startswith('../') or (rel.count('../') <= 4 and named(q))
+        key = rel if by_path else f'shipped/{q.name}'
+        n = 2
+        while key in out and not by_path: key = f'shipped/{q.stem}-{n}{q.suffix}'; n += 1
+        out[key] = json.loads(q.read_text(encoding='utf-8'))
+    return out
+
+
 def no_local_paths(x, ws):
     """0.7.8, 0.7.10 (AUD-25): what is published names no folder on the architect's computer. A path inside the workspace becomes
     relative to it; a file elsewhere becomes its file name; a folder elsewhere becomes '…' — never a name such as the user's. Also
@@ -733,12 +754,8 @@ def workspace_bundle(ws, v, mm, origin=None):
     profile, profile_files = None, {}
     if 'sdem-profile.json' in files:   # DW-32: the profile as SDEM merges it, and the files it builds on (its bases, standards, patterns)
         profile = js(['profile', 'show', '--workspace', str(ws), '--json'])
-        for part in ((profile or {}).get('chain') or [])[:-1] + ((profile or {}).get('included') or []):
-            f = Path(part.get('file', ''))
-            if f.is_file():
-                rel = Path(os.path.relpath(f.resolve(), Path(ws).resolve())).as_posix()
-                if rel.count('../') <= 4:
-                    profile_files[rel] = json.loads(f.read_text(encoding='utf-8'))
+        parts = [Path(p.get('file', '')) for p in ((profile or {}).get('chain') or [])[:-1] + ((profile or {}).get('included') or [])]
+        profile_files.update(profile_parts(ws, [f for f in parts if f.is_file()]))
     for l in ((profile or {}).get('layers') or []):   # a profile's own layers — e.g. the security architecture's security.json (MX, LR-11)
         p = Path(ws) / l.get('file', '')
         if l.get('file') and p.is_file() and l['file'] not in files: files[l['file']] = json.loads(p.read_text(encoding='utf-8'))
@@ -854,9 +871,9 @@ def _answers(ws):
 
 def health(st):
     """What `sdem status` says of the design, for the workbench's Health tab: its state, how complete it is by SDEM's completeness
-    standard, and its patterns. Never the workspace's folder, the next commands or the sources — those are the publisher's computer."""
+    standard, its patterns, and SDEM's verdicts — integrity, conformance, completeness, maturity, security, approval (SDEM 0.22.1). Never the workspace's folder, the next commands or the sources — those are the publisher's computer."""
     if not isinstance(st, dict): return None
-    keep = ('state', 'layers', 'missing_layers', 'connections', 'counts', 'completeness', 'patterns')
+    keep = ('state', 'layers', 'missing_layers', 'connections', 'counts', 'completeness', 'patterns', 'verdicts')   # 0.11.12: SDEM's six verdicts (CPL-21), each apart
     return {k: st[k] for k in keep if k in st}
 
 
